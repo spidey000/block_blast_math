@@ -8,7 +8,7 @@ Desde la raíz del repositorio, ejecuta `python3 -m http.server 3000` y abre `ht
 
 ## Reglas
 
-- Arrastra una pieza al tablero o selecciónala y toca su casilla de anclaje. Con teclado, usa Tab y Enter para seleccionar, las flechas para navegar y Enter para colocar.
+- El tablero es de 8 × 8. Arrastra una pieza para verla elevarse y encajar en la cuadrícula, o selecciónala y toca su casilla de anclaje. En una pantalla táctil, la pieza vuela por encima del dedo. Con teclado, usa Tab y Enter para seleccionar, las flechas para navegar y Enter para colocar.
 - Completa filas o columnas para liberar espacio. Junta una operación y su resultado por un lado para detonar el reactor. Una pieza que cabe y no conecta queda en el tablero.
 - Una racha de 1, 2, 3 o 4 conexiones activa Básica, Bomba, Láser o Superblast. Un turno sin conexiones reinicia la racha. Una conexión doble que inicia una racha otorga 1.200 puntos de bonificación, además de los puntos por colocar la pieza.
 - La demostración guiada reproduce la conexión de 56 y 24 con una sola pieza. Una partida normal ejecuta toda la secuencia automáticamente.

@@ -51,6 +51,8 @@ const numberOfPieces = () => current().tray.filter(Boolean).length
 const canPlay = () => !busy && !demo && !game.ended
 const hintsEnabled = () => hintPreferences[current().level] ?? LEVELS[current().level].hints
 
+$('board').style.setProperty('--board-size', SIZE)
+
 const cells = Array.from({ length: SIZE * SIZE }, (_, index) => {
   const button = document.createElement('button')
   button.type = 'button'
@@ -264,6 +266,11 @@ function explode(move, index) {
   setTimeout(() => {
     busy = false
     renderBoard()
+    if (!move.pairs.length) {
+      for (const index of move.placed) {
+        if (move.board[index]) cells[index].classList.add('landing')
+      }
+    }
     renderStatus()
     if (!demo && game.ended) {
       $('overCopy').textContent = `No queda espacio para las piezas disponibles. Has conseguido ${formatNumber(game.score)} puntos.`
@@ -284,14 +291,17 @@ function place(index, at) {
   busy = true
   beginConnection(move)
   if (move.pairs.length && !reduceMotion.matches) {
+    for (const index of move.placed) cells[index].classList.add('landing')
     setTimeout(() => explode(move, index), 310)
   } else {
     explode(move, index)
   }
+  return true
 }
 
 function switchDemo(on) {
   if (busy) return
+  cancelDrag()
   selection = null
   cursor = null
   effects.stop()
@@ -342,45 +352,122 @@ function pointedIndex(event) {
   return cell ? Number(cell.dataset.index) : null
 }
 
+function liftPiece(drag) {
+  const tile = cells[0].getBoundingClientRect()
+  const step = cells[1].getBoundingClientRect().left - tile.left
+  const gap = step - tile.width
+  const source = drag.button.querySelector('.piece-grid')
+  const rows = Number(source.style.getPropertyValue('--rows'))
+  drag.unit = tile.width
+  drag.step = step
+  drag.lift = drag.touch ? rows * step + 10 - tile.width / 2 : 0
+  drag.source = source
+  drag.piece = source.cloneNode(true)
+  drag.piece.style.setProperty('--unit', `${tile.width}px`)
+  drag.piece.style.setProperty('--flight-gap', `${gap}px`)
+  drag.overlay = document.createElement('div')
+  drag.overlay.className = 'flight'
+  drag.overlay.setAttribute('aria-hidden', 'true')
+  drag.overlay.append(drag.piece)
+  document.body.append(drag.overlay)
+  drag.button.classList.add('lifting')
+  selection = drag.index
+}
+
+function positionFlight(drag, event) {
+  const first = cells[0].getBoundingClientRect()
+  const x = event.clientX - drag.unit / 2
+  const y = event.clientY - drag.lift - drag.unit / 2
+  const col = Math.round((x - first.left) / drag.step)
+  const row = Math.round((y - first.top) / drag.step)
+  const overBoard = col >= 0 && col < SIZE && row >= 0 && row < SIZE
+  const at = overBoard ? indexOf(col, row) : null
+  const target = overBoard ? cells[at].getBoundingClientRect() : null
+  const position = `translate3d(${target?.left ?? x}px, ${target?.top ?? y}px, 0)`
+  drag.overlay.style.transform = position
+  drag.overlay.classList.toggle('over-board', overBoard)
+  if (cursor !== at) {
+    const blocked = overBoard && hintsEnabled() && !canPlace(game.board, game.tray[drag.index], col, row)
+    drag.overlay.classList.toggle('blocked', blocked)
+    cursor = at
+    renderSelection()
+  }
+  return at
+}
+
+function releaseFlight(drag, returnToTray) {
+  drag.button.classList.remove('lifting')
+  if (!returnToTray || reduceMotion.matches || !drag.source.isConnected) {
+    drag.overlay.remove()
+    return
+  }
+  const source = drag.source.getBoundingClientRect()
+  const scale = source.width / drag.piece.offsetWidth
+  const animation = drag.overlay.animate([
+    { transform: drag.overlay.style.transform, opacity: 1 },
+    { transform: `translate3d(${source.left}px, ${source.top}px, 0) scale(${scale})`, opacity: 0 }
+  ], { duration: 180, easing: 'ease-out' })
+  animation.finished.then(() => drag.overlay.remove(), () => drag.overlay.remove())
+}
+
+function cancelDrag() {
+  const drag = gesture
+  gesture = null
+  if (!drag?.overlay) return
+  releaseFlight(drag, false)
+  cursor = null
+  selection = null
+  renderSelection()
+}
+
 $('tray').addEventListener('pointerdown', event => {
   const button = event.target.closest('.piece')
-  if (!button || !event.isPrimary || event.button !== 0 || !canPlay()) return
+  if (!button || !event.isPrimary || event.button !== 0 || !canPlay() || gesture) return
   suppressClick = false
-  gesture = { id: event.pointerId, button, x: event.clientX, y: event.clientY, dragging: false }
+  gesture = {
+    id: event.pointerId, button, index: Number(button.dataset.piece),
+    x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch'
+  }
 })
 window.addEventListener('pointermove', event => {
-  if (gesture?.id !== event.pointerId) return
-  if (!gesture.dragging && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) <= 8) return
-  gesture.dragging = true
-  selection = Number(gesture.button.dataset.piece)
-  cursor = pointedIndex(event)
-  renderSelection()
+  const drag = gesture
+  if (drag?.id !== event.pointerId) return
+  if (!drag.overlay) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= 8) return
+    liftPiece(drag)
+    renderSelection()
+  }
+  positionFlight(drag, event)
 })
 window.addEventListener('pointerup', event => {
-  if (gesture?.id !== event.pointerId) return
-  const { dragging, button } = gesture
+  const drag = gesture
+  if (drag?.id !== event.pointerId) return
   gesture = null
-  if (!dragging) return
+  if (!drag.overlay) return
   suppressClick = true
   setTimeout(() => { suppressClick = false }, 0)
-  const at = pointedIndex(event)
-  if (at !== null) place(Number(button.dataset.piece), at)
+  const at = positionFlight(drag, event)
+  releaseFlight(drag, !place(drag.index, at))
   cursor = null
+  selection = null
   renderSelection()
 })
-window.addEventListener('pointercancel', () => {
-  gesture = null
-  cursor = null
-  renderSelection()
+window.addEventListener('pointercancel', event => {
+  if (gesture?.id === event.pointerId) cancelDrag()
+})
+window.addEventListener('blur', cancelDrag)
+window.addEventListener('resize', cancelDrag)
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') cancelDrag()
 })
 
 $('board').addEventListener('pointerover', event => {
-  if (event.pointerType !== 'mouse' || !canPlay() || selection === null) return
+  if (event.pointerType !== 'mouse' || !canPlay() || selection === null || gesture?.overlay) return
   cursor = pointedIndex(event)
   renderSelection()
 })
 $('board').addEventListener('pointerleave', () => {
-  if (!canPlay() || gesture?.dragging) return
+  if (!canPlay() || gesture?.overlay) return
   cursor = null
   renderSelection()
 })
@@ -403,6 +490,7 @@ $('board').addEventListener('keydown', event => {
 })
 
 function restart(level) {
+  cancelDrag()
   game = makeGame(level)
   selection = null
   cursor = null

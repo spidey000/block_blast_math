@@ -282,7 +282,7 @@ export function resolveMove(board, piece, x, y, streak, level) {
   }
   const bonus = pairs.length * BLASTS[tier].points + Math.max(0, pairs.length - 1) * 500
   return {
-    filled, pairs, lines, removed, tier, streak: nextStreak, bonus,
+    filled, placed, pairs, lines, removed, tier, streak: nextStreak, bonus,
     score: piece.length * 10 + lines.length * 120 + bonus,
     board: filled.map((tile, index) => removed.has(index) ? null : tile)
   }
